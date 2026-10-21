@@ -17,6 +17,7 @@ jobs:
       mongo:
         image: mongo:8
         env:
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
           MONGO_INITDB_ROOT_USERNAME: admin
           MONGO_INITDB_ROOT_PASSWORD: password
           MONGO_INITDB_DATABASE: test
