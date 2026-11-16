@@ -20,6 +20,15 @@ on:
             namespace:
                 required: true
                 type: string
+            ssh-id:
+                description: >-
+                    BuildKit SSH id the key is exposed under during docker build,
+                    i.e. the "<id>" in `docker build --ssh <id>=<key>`. Must match
+                    `RUN --mount=type=ssh,id=<id>` in the Dockerfile.
+                    Only used when SSH_PRIVATE_KEY is provided.
+                required: false
+                type: string
+                default: default
 
         secrets:
             # DOCKERHUB_USERNAME:
@@ -30,11 +39,18 @@ on:
                 required: true
             DEPLOY_KEY:
                 required: false
+            SSH_PRIVATE_KEY:
+                description: >-
+                    Optional private key (e.g. a deploy key) used to pull private git
+                    dependencies over SSH, in the test jobs and in the docker build.
+                required: false
 
 jobs:
 
     lint-unit-test:
         uses: ./.github/workflows/py-unit-test.yml
+        secrets:
+            SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         with:
             base-dir: ${{ inputs.base-dir }}
 
@@ -46,6 +62,7 @@ jobs:
         with:
             image-name: ${{ inputs.image-name }}
             base-dir: ${{ inputs.base-dir }}
+            ssh-id: ${{ inputs.ssh-id }}
 
 
     kube-deploy:

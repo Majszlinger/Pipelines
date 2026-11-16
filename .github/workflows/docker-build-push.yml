@@ -10,6 +10,16 @@ on:
                 required: false
                 type: string
                 default: .
+            ssh-id:
+                description: >-
+                    BuildKit SSH id the key is exposed under, i.e. the "<id>" in
+                    `docker build --ssh <id>=<key>`. Only used when the
+                    SSH_PRIVATE_KEY secret is provided.
+                required: false
+                type: string
+                default: default
+        # secrets (passed via `secrets: inherit`):
+        #   DOCKERHUB_TOKEN, ENV_FILE_CONTENT (optional), SSH_PRIVATE_KEY (optional)
         outputs:
             tags:
                 description: The tag of the built image
@@ -51,10 +61,26 @@ jobs:
           run: |
             echo "${{ secrets.ENV_FILE_CONTENT }}" > .env
 
+        - name: Set up SSH agent for private dependencies
+          id: ssh
+          env:
+            SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+            SSH_ID: ${{ inputs.ssh-id }}
+          run: |
+            if [ -z "$SSH_PRIVATE_KEY" ]; then
+              echo "SSH_PRIVATE_KEY not provided, building without SSH forwarding"
+              exit 0
+            fi
+            SOCK="$RUNNER_TEMP/ssh-agent.sock"
+            ssh-agent -a "$SOCK" > /dev/null
+            printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' | SSH_AUTH_SOCK="$SOCK" ssh-add -
+            echo "spec=${SSH_ID:-default}=$SOCK" >> "$GITHUB_OUTPUT"
+
         - name: Build and push
           uses: docker/build-push-action@v2
           with:
             context: ${{ inputs.base-dir }}
+            ssh: ${{ steps.ssh.outputs.spec }}
             push: ${{ github.event_name != 'pull_request' }}
             tags: ${{ steps.meta.outputs.tags }}
             labels: ${{ steps.meta.outputs.labels }}

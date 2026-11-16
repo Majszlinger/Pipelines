@@ -7,17 +7,23 @@ on:
         required: false
         type: string
         default: .
-    # secrets:
-      # Add secrets if needed
+    secrets:
+      SSH_PRIVATE_KEY:
+        description: Optional private key used to pull private git dependencies over SSH
+        required: false
 
 jobs:
   lint-unit-test:
     uses: ./.github/workflows/py-unit-test.yml
+    secrets:
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
     with:
       base-dir: ${{ inputs.base-dir }}
 
   integration-test:
     needs: lint-unit-test
     uses: ./.github/workflows/py-integration-test.yml
+    secrets:
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
     with:
       base-dir: ${{ inputs.base-dir }}

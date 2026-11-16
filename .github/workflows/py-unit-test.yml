@@ -7,8 +7,10 @@ on:
         required: false
         type: string
         default: .
-    # secrets:
-      # Add secrets if needed
+    secrets:
+      SSH_PRIVATE_KEY:
+        description: Optional private key used to pull private git dependencies over SSH
+        required: false
 
 jobs:
   lint-unit-test:
@@ -34,6 +36,21 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Set up SSH agent for private dependencies
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "SSH_PRIVATE_KEY not provided, skipping SSH setup"
+            exit 0
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          SOCK="$RUNNER_TEMP/ssh-agent.sock"
+          ssh-agent -a "$SOCK" > /dev/null
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' | SSH_AUTH_SOCK="$SOCK" ssh-add -
+          echo "SSH_AUTH_SOCK=$SOCK" >> "$GITHUB_ENV"
 
       - name: Install project
         working-directory: ${{ inputs.base-dir }}
