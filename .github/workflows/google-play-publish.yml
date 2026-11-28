@@ -22,6 +22,11 @@ on:
         required: false
         type: string
         default: './'
+      java-version:
+        description: 'JDK version used for the Gradle build (must be supported by the project Gradle version)'
+        required: false
+        type: string
+        default: '17'
 
 jobs:
   deploy:
@@ -35,6 +40,14 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
             flutter-version: ${{ inputs.flutter-version }}
+
+      # Pin the JDK explicitly: the runner image default changes over time
+      # (ubuntu-26.04 ships Java 25, which older Gradle versions cannot run on)
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: ${{ inputs.java-version }}
 
       - name: Install dependencies
         working-directory: ${{ inputs.flutter-base-dir }}
