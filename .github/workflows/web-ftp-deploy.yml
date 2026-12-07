@@ -1,0 +1,203 @@
+name: Website FTP deploy
+
+# Builds a static website (optional) and syncs it to a web host's folder over FTP or FTPS.
+# Only changed files are uploaded and files removed from the build are removed from the server.
+# The action keeps track of what it uploaded in a state file on the server (state-name);
+# files it never uploaded (e.g. user uploads next to the site) are left alone.
+
+on:
+  workflow_call:
+    inputs:
+      server:
+        description: FTP host name or IP address.
+        required: true
+        type: string
+      username:
+        description: FTP user name.
+        required: true
+        type: string
+      server-dir:
+        description: >-
+          Folder on the server the site goes into (the web root as the FTP user sees it),
+          e.g. "/public_html/" or "/www/example.com/". "/" is the FTP user's home folder.
+        required: true
+        type: string
+      base-dir:
+        description: Folder of the project in the repository (where package.json is).
+        required: false
+        type: string
+        default: .
+      source-dir:
+        description: >-
+          Folder to upload, relative to base-dir: "dist" for Astro and Vite, "build" for
+          Create React App, "." for a site without a build step.
+        required: false
+        type: string
+        default: dist
+      node-version:
+        description: Node.js version for the build (a version, or "lts/*" for the newest LTS).
+        required: false
+        type: string
+        default: lts/*
+      install-command:
+        required: false
+        type: string
+        default: npm ci
+      build-command:
+        description: Build command. Empty skips Node entirely (plain HTML or PHP sites).
+        required: false
+        type: string
+        default: npm run build
+      test-command:
+        description: Optional check after the build, e.g. "npm test". If it fails, nothing is uploaded.
+        required: false
+        type: string
+        default: ''
+      protocol:
+        description: ftps (encrypted, use it when the host supports it), ftp, or ftps-legacy (implicit FTPS on port 990).
+        required: false
+        type: string
+        default: ftps
+      port:
+        required: false
+        type: number
+        default: 21
+      exclude:
+        description: Glob patterns (one per line) that are never uploaded or deleted.
+        required: false
+        type: string
+        default: |
+          **/.git*
+          **/.git*/**
+          **/node_modules/**
+      state-name:
+        description: >-
+          Name of the sync state file kept in server-dir. Give each repository its own name when
+          several repositories upload into the same folder.
+        required: false
+        type: string
+        default: .ftp-deploy-sync-state.json
+      site-url:
+        description: When set, the run checks that this address answers after the upload.
+        required: false
+        type: string
+        default: ''
+      dry-run:
+        description: Only list what would be uploaded and deleted; change nothing.
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      FTP_PASSWORD:
+        required: true
+      ENV_FILE_CONTENT:
+        description: >-
+          Written to <base-dir>/.env before the build when set. A static site bakes these values
+          into public files: no real secrets.
+        required: false
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Two releases in a row upload one after the other, never at the same time
+    concurrency:
+      group: web-ftp-deploy-${{ inputs.server }}-${{ inputs.server-dir }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Prepare paths
+        id: prep
+        env:
+          SERVER: ${{ inputs.server }}
+          USERNAME: ${{ inputs.username }}
+          BASE_DIR: ${{ inputs.base-dir }}
+          SOURCE_DIR: ${{ inputs.source-dir }}
+          SERVER_DIR: ${{ inputs.server-dir }}
+        run: |
+          # Inputs often come from variables; an unset one must stop the run, not upload to "/"
+          missing=""
+          [ -n "$SERVER" ] || missing="$missing server"
+          [ -n "$USERNAME" ] || missing="$missing username"
+          [ -n "$SERVER_DIR" ] || missing="$missing server-dir"
+          if [ -n "$missing" ]; then
+            echo "::error::Empty input(s):$missing. Check that the variables the calling workflow passes in exist and are shared with this repository."
+            exit 1
+          fi
+          # The FTP action wants both folders to end with "/"
+          dir="${BASE_DIR%/}"
+          if [ "$SOURCE_DIR" != "." ]; then dir="$dir/${SOURCE_DIR%/}"; fi
+          {
+            echo "local-dir=${dir%/}/"
+            echo "server-dir=${SERVER_DIR%/}/"
+            # npm cache only when there is a lockfile to key it on
+            if [ -f "${BASE_DIR%/}/package-lock.json" ]; then
+              echo "npm-cache=npm"
+              echo "lockfile=${BASE_DIR%/}/package-lock.json"
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        if: inputs.build-command != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: ${{ steps.prep.outputs.npm-cache }}
+          cache-dependency-path: ${{ steps.prep.outputs.lockfile }}
+
+      - name: Write .env for the build
+        if: inputs.build-command != ''
+        working-directory: ${{ inputs.base-dir }}
+        env:
+          ENV_FILE_CONTENT: ${{ secrets.ENV_FILE_CONTENT }}
+        run: |
+          if [ -z "$ENV_FILE_CONTENT" ]; then
+            echo "ENV_FILE_CONTENT not set, building with the project's defaults"
+            exit 0
+          fi
+          printf '%s\n' "$ENV_FILE_CONTENT" > .env
+
+      - name: Install dependencies
+        if: inputs.build-command != '' && inputs.install-command != ''
+        working-directory: ${{ inputs.base-dir }}
+        run: ${{ inputs.install-command }}
+
+      - name: Build
+        if: inputs.build-command != ''
+        working-directory: ${{ inputs.base-dir }}
+        run: ${{ inputs.build-command }}
+
+      - name: Test the build
+        if: inputs.test-command != ''
+        working-directory: ${{ inputs.base-dir }}
+        run: ${{ inputs.test-command }}
+
+      - name: Upload over ${{ inputs.protocol }}
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ inputs.server }}
+          username: ${{ inputs.username }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ${{ inputs.protocol }}
+          port: ${{ inputs.port }}
+          local-dir: ${{ steps.prep.outputs.local-dir }}
+          server-dir: ${{ steps.prep.outputs.server-dir }}
+          state-name: ${{ inputs.state-name }}
+          exclude: ${{ inputs.exclude }}
+          dry-run: ${{ inputs.dry-run }}
+
+      - name: Check the site answers
+        if: inputs.site-url != '' && !inputs.dry-run
+        env:
+          SITE_URL: ${{ inputs.site-url }}
+        run: |
+          if curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o /dev/null "$SITE_URL"; then
+            echo "$SITE_URL answers"
+          else
+            echo "::error::$SITE_URL did not answer with a success status after the upload"
+            exit 1
+          fi

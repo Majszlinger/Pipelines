@@ -1,0 +1,35 @@
+# .github/workflows/website-deploy.yml in the project
+# Static website (here: Astro + Starlight, built to dist/) uploaded to the web host on every release.
+# Run it by hand from the Actions tab with "dry run" ticked first: it lists what it would upload.
+name: Release Website Deploy
+
+on:
+    release:
+      types: [published]
+    workflow_dispatch:
+      inputs:
+        dry-run:
+          description: "Only list what would change on the server"
+          type: boolean
+          default: true
+
+jobs:
+    website:
+        uses: Majszlinger/Pipelines/.github/workflows/web-ftp-deploy.yml@main
+        secrets:
+            # organization secret
+            FTP_PASSWORD: ${{ secrets.WEB_DEPLOY_PASSWORD }}
+            # optional: public build values (see env.template); without it the build uses its defaults
+            # ENV_FILE_CONTENT: ${{ secrets.WEB_BUILD_ENV }}
+        with:
+            # organization variables (secrets can't be passed as inputs)
+            server: ${{ vars.WEB_DEPLOY_SERVER }}
+            username: ${{ vars.WEB_DEPLOY_USERNAME }}
+            # this site's web root as the FTP user sees it, e.g. "/example.com/" or "/public_html/"
+            server-dir: "/example.com/"
+            source-dir: "dist"
+            test-command: "npm test"
+            site-url: "https://example.com/"
+            # protocol: "ftp"          # only if the host has no FTPS (default ftps)
+            # node-version: "24"       # default: newest LTS
+            dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}

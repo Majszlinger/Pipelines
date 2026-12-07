@@ -1,13 +1,16 @@
+# .github/workflows/policy-publish.yml in the project
+# Uploads the project's policy/ folder to the shared policy server on every release.
 name: Publish Policy
+
 on:
   release:
     types: [published]
+
 jobs:
   ftp-upload:
     uses: Majszlinger/Pipelines/.github/workflows/policy-publish.yml@main
     # with:
-    #   local-dir: ./policy/
-    # with:
-    #   base-dir: './'
+    #   base-dir: 'app'   # when policy/ is not at the repository root
     secrets:
+      # organization secret
       POLICY_FTP_PASS: ${{ secrets.POLICY_FTP_PASS }}

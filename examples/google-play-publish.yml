@@ -1,4 +1,6 @@
-name: Publish to Google Play (Remote)
+# .github/workflows/google-play-publish.yml in the project
+# Release tag v1.4.2 -> versionName 1.4.2; versionCode = the workflow's run number.
+name: Publish to Google Play
 
 on:
   release:
@@ -8,11 +10,16 @@ jobs:
   publish:
     uses: Majszlinger/Pipelines/.github/workflows/google-play-publish.yml@main
     with:
-      flutter-version: '3.29.3'
+      flutter-version: '3.35.5'
       package-name: 'com.example.app'
-      # flutter-base-dir: './app/'
+      flutter-base-dir: './app/'
+      # track: 'internal'             # internal (default), alpha, beta or production
+      # release-status: 'draft'       # needed while the app itself is still a draft in the Play Console
+      # version-code-offset: 100      # if this workflow was renamed and its run numbers restarted
     secrets:
-      ENV_FILE_CONTENT: ${{ secrets.ENV_FILE_CONTENT }}
+      # optional: written to app/.env (an empty .env when unset)
+      ENV_FILE_CONTENT: ${{ secrets.FRONTEND_BUILD_SECRETS }}
       GOOGLE_KEYSTORE_BASE64: ${{ secrets.GOOGLE_KEYSTORE_BASE64 }}
       GOOGLE_KEY_PROPERTIES_BASE64: ${{ secrets.GOOGLE_KEY_PROPERTIES_BASE64 }}
+      # organization secret
       GOOGLE_PLAY_JSON: ${{ secrets.GOOGLE_PLAY_JSON }}

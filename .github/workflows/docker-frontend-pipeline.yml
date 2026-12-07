@@ -1,0 +1,77 @@
+name: Frontend Docker pipeline
+
+# Any frontend that builds into a Docker image (React, Vite, Flutter web, ...): the Dockerfile
+# decides the stack. Every run builds the image; a published release also deploys it.
+
+on:
+  workflow_call:
+    inputs:
+      image-name:
+        description: Image name without the owner.
+        required: false
+        type: string
+        default: "${{ github.event.repository.name }}-frontend"
+      image-namespace:
+        description: Docker Hub owner of the image. Empty uses the DOCKERHUB_USERNAME variable.
+        required: false
+        type: string
+        default: ''
+      base-dir:
+        description: Folder with the frontend code and its Dockerfile.
+        required: false
+        type: string
+        default: .
+      deployment-name:
+        description: Kubernetes Deployment to update.
+        required: true
+        type: string
+      pod-name:
+        description: Container name inside the Deployment.
+        required: true
+        type: string
+      namespace:
+        description: Kubernetes namespace.
+        required: true
+        type: string
+      fail-on-vulnerabilities:
+        description: Stop the deploy when the image scan finds fixable vulnerabilities. Off = report only.
+        required: false
+        type: boolean
+        default: false
+
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
+      KUBE_CONFIG:
+        description: Kubeconfig, base64-encoded.
+        required: true
+      ENV_FILE_CONTENT:
+        description: >-
+          Build-time configuration, written to <base-dir>/.env before the build. Whatever is in it
+          ends up in the public bundle that browsers download: API URLs and public IDs, never real secrets.
+        required: false
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/docker-build-push.yml
+    with:
+      image-name: ${{ inputs.image-name }}
+      image-namespace: ${{ inputs.image-namespace }}
+      base-dir: ${{ inputs.base-dir }}
+      write-env-file: true
+      fail-on-vulnerabilities: ${{ inputs.fail-on-vulnerabilities }}
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      ENV_FILE_CONTENT: ${{ secrets.ENV_FILE_CONTENT }}
+
+  kube-deploy:
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: build-and-push
+    uses: ./.github/workflows/kube-deploy.yml
+    with:
+      tags: ${{ needs.build-and-push.outputs.tags }}
+      deployment-name: ${{ inputs.deployment-name }}
+      pod-name: ${{ inputs.pod-name }}
+      namespace: ${{ inputs.namespace }}
+    secrets:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}

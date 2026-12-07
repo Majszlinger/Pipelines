@@ -1,89 +1,192 @@
-name: build and push Docker image
+name: Build and push Docker image
 
 on:
-    workflow_call:
-        inputs:
-            image-name:
-                required: true
-                type: string
-            base-dir:
-                required: false
-                type: string
-                default: .
-            ssh-id:
-                description: >-
-                    BuildKit SSH id the key is exposed under, i.e. the "<id>" in
-                    `docker build --ssh <id>=<key>`. Only used when the
-                    SSH_PRIVATE_KEY secret is provided.
-                required: false
-                type: string
-                default: default
-        # secrets (passed via `secrets: inherit`):
-        #   DOCKERHUB_TOKEN, ENV_FILE_CONTENT (optional), SSH_PRIVATE_KEY (optional)
-        outputs:
-            tags:
-                description: The tag of the built image
-                value: ${{ jobs.build.outputs.tags }}
+  workflow_call:
+    inputs:
+      image-name:
+        description: Image name without the owner, e.g. "my-project-backend".
+        required: true
+        type: string
+      image-namespace:
+        description: >-
+          Docker Hub owner the image is pushed to ("<namespace>/<image-name>").
+          Empty uses the DOCKERHUB_USERNAME variable.
+        required: false
+        type: string
+        default: ''
+      base-dir:
+        description: Folder with the Dockerfile; it is also the build context.
+        required: false
+        type: string
+        default: .
+      write-env-file:
+        description: >-
+          Write the ENV_FILE_CONTENT secret to <base-dir>/.env before the build (written even when
+          the secret is empty). For frontends, whose build bakes these values in. Leave off for backends.
+        required: false
+        type: boolean
+        default: false
+      ssh-id:
+        description: >-
+          BuildKit SSH id the key is exposed under, i.e. the "<id>" in
+          `docker build --ssh <id>=<key>`. Must match `RUN --mount=type=ssh,id=<id>` in the
+          Dockerfile. Only used when the SSH_PRIVATE_KEY secret is set.
+        required: false
+        type: string
+        default: default
+      scan:
+        description: Scan the pushed image for known vulnerabilities with Trivy.
+        required: false
+        type: boolean
+        default: true
+      scan-severity:
+        description: Severities the scan reports (and fails on, with fail-on-vulnerabilities).
+        required: false
+        type: string
+        default: CRITICAL,HIGH
+      fail-on-vulnerabilities:
+        description: >-
+          Fail the job, and so stop the deploy, when the scan finds vulnerabilities that already
+          have a fix. Off: the scan only reports, in the run summary.
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      DOCKERHUB_TOKEN:
+        description: Docker Hub access token of the DOCKERHUB_USERNAME account.
+        required: true
+      ENV_FILE_CONTENT:
+        description: Content of the .env file written when write-env-file is on.
+        required: false
+      SSH_PRIVATE_KEY:
+        description: >-
+          Private key (e.g. a deploy key) forwarded to the build through an SSH agent, for
+          `RUN --mount=type=ssh` steps that pull private git dependencies.
+        required: false
+      DEPLOY_KEY:
+        description: >-
+          Legacy: exposed to the build as the BuildKit secret "ssh_deploy_key"
+          (`RUN --mount=type=secret,id=ssh_deploy_key`). New projects use SSH_PRIVATE_KEY.
+        required: false
+    outputs:
+      tags:
+        description: The image tags, one per line. The first one is the version tag.
+        value: ${{ jobs.build.outputs.tags }}
 
 jobs:
-    build:
-        name: Build
-        runs-on: ubuntu-latest
-        outputs:
-            tags: ${{ steps.meta.outputs.tags }}
-        steps:
-        - name: Check out
-          uses: actions/checkout@v2  
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tags: ${{ steps.meta.outputs.tags }}
+    env:
+      IMAGE: ${{ format('{0}/{1}', inputs.image-namespace || vars.DOCKERHUB_USERNAME, inputs.image-name) }}
+    steps:
+      - name: Check settings
+        if: inputs.image-namespace == '' && vars.DOCKERHUB_USERNAME == ''
+        run: |
+          echo "::error::Set the DOCKERHUB_USERNAME variable (organization or repository) or the image-namespace input."
+          exit 1
 
-        - name: Docker meta
-          id: meta
-          uses: docker/metadata-action@v3
-          with:
-            images: "tomcsojn/${{ inputs.image-name }}"
-            tags: |
-              type=raw,value=${{ github.event.release.tag_name }},enable=${{ github.event_name == 'release' }}
-              type=raw,value=${{ github.ref_name }}-${{ github.sha }},enable=${{ github.event_name != 'release' }}
-            flavor: latest=${{ github.event_name == 'release' }}
+      - name: Check out
+        uses: actions/checkout@v7
 
-        # ADD THIS STEP TO ENABLE BUILDX FOR MOUNT SECRETS
-        - name: Set up Docker Buildx
-          uses: docker/setup-buildx-action@v1
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          # release: the release tag (+ latest); branch push: <branch>-<sha>; pull request: pr-<n>-<sha>
+          tags: |
+            type=raw,value=${{ github.event.release.tag_name }},enable=${{ github.event_name == 'release' }}
+            type=ref,event=branch,suffix=-${{ github.sha }}
+            type=ref,event=pr,suffix=-${{ github.sha }}
+          flavor: latest=${{ github.event_name == 'release' }}
 
-        - name: Login to DockerHub
-          if: github.event_name != 'pull_request'
-          uses: docker/login-action@v1
-          with:
-            username: ${{ vars.DOCKERHUB_USERNAME }}
-            password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Buildx is needed for SSH forwarding, build secrets and the build cache
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
 
-        - name: Set up .env file
-          working-directory: ${{ inputs.base-dir }}
-          run: |
-            echo "${{ secrets.ENV_FILE_CONTENT }}" > .env
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-        - name: Set up SSH agent for private dependencies
-          id: ssh
-          env:
-            SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-            SSH_ID: ${{ inputs.ssh-id }}
-          run: |
-            if [ -z "$SSH_PRIVATE_KEY" ]; then
-              echo "SSH_PRIVATE_KEY not provided, building without SSH forwarding"
-              exit 0
-            fi
-            SOCK="$RUNNER_TEMP/ssh-agent.sock"
-            ssh-agent -a "$SOCK" > /dev/null
-            printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' | SSH_AUTH_SOCK="$SOCK" ssh-add -
-            echo "spec=${SSH_ID:-default}=$SOCK" >> "$GITHUB_OUTPUT"
+      # Passed through env and printf, so the shell never interprets the content ($, `, " stay as written)
+      - name: Write .env for the build
+        if: inputs.write-env-file
+        working-directory: ${{ inputs.base-dir }}
+        env:
+          ENV_FILE_CONTENT: ${{ secrets.ENV_FILE_CONTENT }}
+        run: printf '%s\n' "$ENV_FILE_CONTENT" > .env
 
-        - name: Build and push
-          uses: docker/build-push-action@v2
-          with:
-            context: ${{ inputs.base-dir }}
-            ssh: ${{ steps.ssh.outputs.spec }}
-            push: ${{ github.event_name != 'pull_request' }}
-            tags: ${{ steps.meta.outputs.tags }}
-            labels: ${{ steps.meta.outputs.labels }}
-            # REMOVED THE DOUBLE QUOTES HERE
-            secrets: |
-              ssh_deploy_key=${{ secrets.DEPLOY_KEY }}
+      - name: Set up SSH agent for private dependencies
+        id: ssh
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_ID: ${{ inputs.ssh-id }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "SSH_PRIVATE_KEY not set, building without SSH forwarding"
+            exit 0
+          fi
+          SOCK="$RUNNER_TEMP/ssh-agent.sock"
+          ssh-agent -a "$SOCK" > /dev/null
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' | SSH_AUTH_SOCK="$SOCK" ssh-add -
+          echo "spec=${SSH_ID:-default}=$SOCK" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.base-dir }}
+          ssh: ${{ steps.ssh.outputs.spec }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Reuses unchanged layers from earlier runs (GitHub Actions cache, one scope per image)
+          cache-from: type=gha,scope=${{ inputs.image-name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image-name }}
+          secrets: |
+            ssh_deploy_key=${{ secrets.DEPLOY_KEY }}
+
+      - name: Pick the version tag
+        id: ref
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: echo "image=$(printf '%s\n' "$TAGS" | head -n1)" >> "$GITHUB_OUTPUT"
+
+      # Pinned to a commit: this action's version tags were hijacked in March 2026
+      # (GHSA-69fq-xp46-6x23). Dependabot keeps the pin current.
+      - name: Scan image for vulnerabilities (Trivy)
+        id: trivy
+        if: inputs.scan && github.event_name != 'pull_request'
+        continue-on-error: ${{ !inputs.fail-on-vulnerabilities }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          TRIVY_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
+        with:
+          image-ref: ${{ steps.ref.outputs.image }}
+          version: v0.70.0
+          severity: ${{ inputs.scan-severity }}
+          ignore-unfixed: true
+          exit-code: ${{ inputs.fail-on-vulnerabilities && '1' || '0' }}
+          format: table
+          output: trivy-report.txt
+
+      - name: Add scan report to the run summary
+        if: always() && (steps.trivy.outcome == 'success' || steps.trivy.outcome == 'failure')
+        env:
+          IMAGE_REF: ${{ steps.ref.outputs.image }}
+        run: |
+          {
+            echo "### Vulnerability scan: \`$IMAGE_REF\`"
+            echo "Fixable vulnerabilities only. A report that lists none means the image is clean."
+            echo '```'
+            cat trivy-report.txt 2>/dev/null || echo "No report: the scan did not finish (see the step log)."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,77 +1,104 @@
-name: Full backend Docker Pipeline
+name: Backend Docker pipeline
+
+# Every run: lint + tests. On a published release: build and push the image, then deploy it.
 
 on:
-    workflow_call:
-        inputs:
-            image-name:
-                required: false
-                type: string
-                default: "${{ github.event.repository.name }}-backend"
-            base-dir:
-                required: false
-                type: string
-                default: .
-            deployment-name:
-                required: true
-                type: string
-            pod-name:
-                required: true
-                type: string
-            namespace:
-                required: true
-                type: string
-            ssh-id:
-                description: >-
-                    BuildKit SSH id the key is exposed under during docker build,
-                    i.e. the "<id>" in `docker build --ssh <id>=<key>`. Must match
-                    `RUN --mount=type=ssh,id=<id>` in the Dockerfile.
-                    Only used when SSH_PRIVATE_KEY is provided.
-                required: false
-                type: string
-                default: default
+  workflow_call:
+    inputs:
+      image-name:
+        description: Image name without the owner.
+        required: false
+        type: string
+        default: "${{ github.event.repository.name }}-backend"
+      image-namespace:
+        description: Docker Hub owner of the image. Empty uses the DOCKERHUB_USERNAME variable.
+        required: false
+        type: string
+        default: ''
+      base-dir:
+        description: Folder with the backend code and its Dockerfile.
+        required: false
+        type: string
+        default: .
+      deployment-name:
+        description: Kubernetes Deployment to update.
+        required: true
+        type: string
+      pod-name:
+        description: Container name inside the Deployment.
+        required: true
+        type: string
+      namespace:
+        description: Kubernetes namespace.
+        required: true
+        type: string
+      python-version:
+        description: Python version for the lint and test job.
+        required: false
+        type: string
+        default: '3.11'
+      ssh-id:
+        description: >-
+          BuildKit SSH id the key is exposed under during docker build,
+          i.e. the "<id>" in `docker build --ssh <id>=<key>`. Must match
+          `RUN --mount=type=ssh,id=<id>` in the Dockerfile.
+          Only used when SSH_PRIVATE_KEY is set.
+        required: false
+        type: string
+        default: default
+      fail-on-vulnerabilities:
+        description: Stop the deploy when the image scan finds fixable vulnerabilities. Off = report only.
+        required: false
+        type: boolean
+        default: false
 
-        secrets:
-            # DOCKERHUB_USERNAME:
-            #     required: true
-            DOCKERHUB_TOKEN:
-                required: true
-            KUBE_CONFIG:
-                required: true
-            DEPLOY_KEY:
-                required: false
-            SSH_PRIVATE_KEY:
-                description: >-
-                    Optional private key (e.g. a deploy key) used to pull private git
-                    dependencies over SSH, in the test jobs and in the docker build.
-                required: false
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
+      KUBE_CONFIG:
+        description: Kubeconfig, base64-encoded.
+        required: true
+      SSH_PRIVATE_KEY:
+        description: >-
+          Optional private key (e.g. a deploy key) used to pull private git
+          dependencies over SSH, in the test job and in the docker build.
+        required: false
+      DEPLOY_KEY:
+        description: Legacy, see docker-build-push.yml. New projects use SSH_PRIVATE_KEY.
+        required: false
 
 jobs:
+  lint-unit-test:
+    uses: ./.github/workflows/py-unit-test.yml
+    with:
+      base-dir: ${{ inputs.base-dir }}
+      python-version: ${{ inputs.python-version }}
+    secrets:
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
 
-    lint-unit-test:
-        uses: ./.github/workflows/py-unit-test.yml
-        secrets:
-            SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        with:
-            base-dir: ${{ inputs.base-dir }}
+  build-and-push:
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: lint-unit-test
+    uses: ./.github/workflows/docker-build-push.yml
+    with:
+      image-name: ${{ inputs.image-name }}
+      image-namespace: ${{ inputs.image-namespace }}
+      base-dir: ${{ inputs.base-dir }}
+      ssh-id: ${{ inputs.ssh-id }}
+      fail-on-vulnerabilities: ${{ inputs.fail-on-vulnerabilities }}
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
 
-    build-and-push:
-        if: github.event_name == 'release' && github.event.action == 'published'
-        needs: lint-unit-test
-        uses: ./.github/workflows/docker-build-push.yml
-        secrets: inherit
-        with:
-            image-name: ${{ inputs.image-name }}
-            base-dir: ${{ inputs.base-dir }}
-            ssh-id: ${{ inputs.ssh-id }}
-
-
-    kube-deploy:
-        if: github.event_name == 'release' && github.event.action == 'published'
-        needs: build-and-push
-        uses: ./.github/workflows/kube-deploy.yml
-        secrets: inherit
-        with:
-            tags: ${{ needs.build-and-push.outputs.tags }}
-            deployment-name: ${{ inputs.deployment-name }}
-            pod-name: ${{ inputs.pod-name }}
-            namespace: ${{ inputs.namespace }}
+  kube-deploy:
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: build-and-push
+    uses: ./.github/workflows/kube-deploy.yml
+    with:
+      tags: ${{ needs.build-and-push.outputs.tags }}
+      deployment-name: ${{ inputs.deployment-name }}
+      pod-name: ${{ inputs.pod-name }}
+      namespace: ${{ inputs.namespace }}
+    secrets:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}

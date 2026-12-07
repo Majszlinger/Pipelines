@@ -1,16 +1,18 @@
-name: Trigger Docker Build and Push
+# .github/workflows/image.yml in the project
+# Only build, push and scan an image, without deploying (e.g. a worker image another system pulls).
+name: Release Docker Image
 
 on:
   release:
     types: [published]
 
 jobs:
-  call-docker-build:
+  image:
     uses: Majszlinger/Pipelines/.github/workflows/docker-build-push.yml@main
     with:
-      image-name: "${{ github.event.repository.name }}-frontend"
-      base-dir: "frontend"
+      image-name: "${{ github.event.repository.name }}-worker"
+      base-dir: "worker"
+      # write-env-file: true     # frontends: write ENV_FILE_CONTENT to <base-dir>/.env first
     secrets:
-      # Pass any required secrets here, for example:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      # ENV_FILE_CONTENT: ${{ secrets.FRONTEND_BUILD_SECRETS }}

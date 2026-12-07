@@ -1,29 +1,31 @@
 name: Publish Policy
+
+# Uploads <base-dir>/policy/ to the shared policy FTP server. Every repository keeps its own
+# sync state file there, so it only ever updates or deletes its own files.
+
 on:
   workflow_call:
     inputs:
       base-dir:
-        description: 'Base directory to use for local-dir'
+        description: 'Folder that contains the policy/ folder'
         required: false
         default: '.'
         type: string
     secrets:
       POLICY_FTP_PASS:
         required: true
+
 jobs:
   ftp-upload:
-    name: Ftp Upload
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v2
-    - name: FTP Deploy Action
-      uses: SamKirkland/FTP-Deploy-Action@4.3.0
-      with:
-        server: 195.228.152.177
-        username: policy-pipeline
-        password: ${{ secrets.POLICY_FTP_PASS }}
-        local-dir: ${{ inputs.base-dir }}/policy/
-        server-dir: /
-        protocol: ftp
-        port: 21
-        state-name: .${{ github.event.repository.name }}-ftp-deploy-sync-state.json
+    uses: ./.github/workflows/web-ftp-deploy.yml
+    with:
+      server: 195.228.152.177
+      username: policy-pipeline
+      protocol: ftp
+      server-dir: /
+      base-dir: ${{ inputs.base-dir }}
+      source-dir: policy
+      build-command: ''
+      state-name: .${{ github.event.repository.name }}-ftp-deploy-sync-state.json
+    secrets:
+      FTP_PASSWORD: ${{ secrets.POLICY_FTP_PASS }}

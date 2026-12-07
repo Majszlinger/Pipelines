@@ -1,17 +1,22 @@
-name: Deploy to Kubernetes on Release
+# .github/workflows/redeploy.yml in the project
+# Deploy an image that already exists, by hand from the Actions tab: a rollback to an earlier
+# release, or a redeploy. The image must already be on Docker Hub (built by a release).
+name: Redeploy an Earlier Release
 
 on:
-  release:
-    types: [published]
+    workflow_dispatch:
+      inputs:
+        tag:
+          description: "Release tag to deploy, e.g. v1.4.2"
+          required: true
 
 jobs:
-  deploy:
-    uses: Majszlinger/Pipelines/.github/workflows/kube-deploy.yml@main
-    with:
-      environment: production
-      image_tag: ${{ github.event.release.tag_name }}
-      # Add other inputs as needed
-    secrets:
-      # Pass required secrets for deployment
-      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
-      # Add other secrets as needed
+    redeploy:
+        uses: Majszlinger/Pipelines/.github/workflows/kube-deploy.yml@main
+        secrets:
+            KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_MIT }}
+        with:
+            tags: "${{ vars.DOCKERHUB_USERNAME }}/${{ github.event.repository.name }}:${{ inputs.tag }}"
+            deployment-name: "backend-deployment"
+            pod-name: "backend-pod"
+            namespace: "project-flower"

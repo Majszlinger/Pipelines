@@ -1,52 +1,50 @@
-name: Full React Frontend Docker Pipeline
+name: Frontend Docker pipeline (old name)
+
+# DEPRECATED name: use docker-frontend-pipeline.yml. This file only forwards to it, so the
+# repositories that still call it keep working. Switching is a one-line change in the caller:
+#   uses: Majszlinger/Pipelines/.github/workflows/docker-frontend-pipeline.yml@main
+# Delete this file once no repository calls it.
 
 on:
-    workflow_call:
-        inputs:
-            image-name:
-                required: false
-                type: string
-                default: "${{ github.event.repository.name }}-frontend"
-            base-dir:
-                required: false
-                type: string
-                default: .
-            deployment-name:
-                required: true
-                type: string
-            pod-name:
-                required: true
-                type: string
-            namespace:
-                required: true
-                type: string
+  workflow_call:
+    inputs:
+      image-name:
+        required: false
+        type: string
+        default: "${{ github.event.repository.name }}-frontend"
+      base-dir:
+        required: false
+        type: string
+        default: .
+      deployment-name:
+        required: true
+        type: string
+      pod-name:
+        required: true
+        type: string
+      namespace:
+        required: true
+        type: string
 
-        secrets:
-            # DOCKERHUB_USERNAME:
-            #     required: true
-            DOCKERHUB_TOKEN:
-                required: true
-            KUBE_CONFIG:
-                required: true
-            ENV_FILE_CONTENT:
-                required: false
-                description: 'JSON string of build secrets for the frontend'
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
+      KUBE_CONFIG:
+        required: true
+      ENV_FILE_CONTENT:
+        description: Build-time .env content; it ends up in the public bundle.
+        required: false
 
 jobs:
-    build-and-deploy:
-        uses: ./.github/workflows/docker-build-push.yml
-        secrets: inherit
-        with:
-            image-name: ${{ inputs.image-name }}
-            base-dir: ${{ inputs.base-dir }}
-
-
-    kube-deploy:
-        needs: build-and-deploy
-        uses: ./.github/workflows/kube-deploy.yml
-        secrets: inherit
-        with:
-            tags: ${{ needs.build-and-deploy.outputs.tags }}
-            deployment-name: ${{ inputs.deployment-name }}
-            pod-name: ${{ inputs.pod-name }}
-            namespace: ${{ inputs.namespace }}
+  frontend-pipeline:
+    uses: ./.github/workflows/docker-frontend-pipeline.yml
+    with:
+      image-name: ${{ inputs.image-name }}
+      base-dir: ${{ inputs.base-dir }}
+      deployment-name: ${{ inputs.deployment-name }}
+      pod-name: ${{ inputs.pod-name }}
+      namespace: ${{ inputs.namespace }}
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      ENV_FILE_CONTENT: ${{ secrets.ENV_FILE_CONTENT }}
