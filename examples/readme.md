@@ -1,35 +1,71 @@
-# Organisation-wise Secrets
+# Setting up secrets and variables
 
-Some secrets are best managed at the organization level for security and reuse across multiple repositories. The following table shows which secrets are needed at the organization level for each pipeline:
+The workflows read their passwords and keys from GitHub secrets, and their plain settings from GitHub
+variables. Values shared by many projects live on the organization; project-specific ones on the repository.
 
-| Pipeline                       | Organisation Secret Name   | Purpose                                 |
-|---------------------------------|---------------------------|-----------------------------------------|
-| Publish Policy                  | `POLICY_FTP_PASS`         | FTP password for publishing policies    |
-| Google Play Publish Workflow    | `GOOGLE_PLAY_JSON`        | Google Play API service account JSON    |
+- **Organization:** Settings → Secrets and variables → Actions → *New organization secret* (or the
+  *Variables* tab). Choose which repositories can use it.
+- **Repository:** the repository's Settings → Secrets and variables → Actions → *New repository secret*.
 
-## How to Create Organisation Secrets
+The project's workflow file passes each secret to the shared workflow under the name the shared workflow expects,
+for example `KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_MIT }}`. The files in this folder show it for each workflow;
+copy one into the project's `.github/workflows/` folder and adjust the values.
 
-1. Go to your organization's **Settings**.
-2. Navigate to **Secrets and variables > Actions**.
-3. Click **New organization secret**.
-4. Enter the secret name (e.g., `POLICY_FTP_PASS` or `GOOGLE_PLAY_JSON`) and value.
-5. Select which repositories can access the secret.
+## Docker and Kubernetes (backend and frontend pipelines)
 
-## Obtaining and Formatting the Google Play JSON
+| Name | Kind | Value |
+|---|---|---|
+| `DOCKERHUB_USERNAME` | organization variable | The Docker Hub account. Images are pushed as `<DOCKERHUB_USERNAME>/<image-name>`. |
+| `DOCKERHUB_TOKEN` | organization secret | Docker Hub → Account settings → Personal access tokens, with *Read & Write*. |
+| `KUBE_CONFIG_MIT` | organization secret | The cluster's kubeconfig, base64-encoded (below). |
+| `FRONTEND_BUILD_SECRETS` | repository secret | The frontend's `.env` content. Public values only: they end up in the browser bundle. |
+| `SSH_PRIVATE_KEY` (any name) | repository secret | Only for private git dependencies: a read-only deploy key of the dependency's repository. |
 
-To use the Google Play Publish Workflow, you need a Google Play API service account JSON file. This file allows GitHub Actions to authenticate and interact with the Google Play Developer API.
+Encode a kubeconfig on macOS (Linux: `base64 -w0 kubeconfig.yaml`):
 
-### Steps to Obtain the JSON
+```bash
+base64 -i kubeconfig.yaml | pbcopy
+```
 
-1. Go to the [Google Play Console](https://play.google.com/console).
-2. Navigate to **Setup > API access**.
-3. Click **Create new service account** in the Google Cloud Console.
-4. Assign the necessary permissions (typically "Release to production, exclude devices, and use Play Console API").
-5. Create and download the service account JSON key file.
+## Website deploy over FTP
 
-### How the JSON Should Look
+| Name | Kind | Value |
+|---|---|---|
+| `WEB_DEPLOY_SERVER` | organization variable | The host's FTP address, e.g. `ftp.example.com`. |
+| `WEB_DEPLOY_USERNAME` | organization variable | The FTP user. |
+| `WEB_DEPLOY_PASSWORD` | organization secret | Its password. |
 
-The JSON file should resemble the following structure:
+Server and user name are variables, not secrets: a project can only pass variables as the shared
+workflow's inputs. One FTP user serves several sites, each in its own folder; every site's workflow
+sets its folder in `server-dir`. Share the three with the website repositories only.
+
+## Policy upload
+
+`POLICY_FTP_PASS` (organization secret): the password of the `policy-pipeline` FTP user.
+
+## Google Play
+
+| Name | Kind | Value |
+|---|---|---|
+| `GOOGLE_PLAY_JSON` | organization secret | The service account's JSON key: the whole file (below). |
+| `GOOGLE_KEYSTORE_BASE64` | repository secret | The upload keystore (`.jks`), base64-encoded. |
+| `GOOGLE_KEY_PROPERTIES_BASE64` | repository secret | `keystore.properties`, base64-encoded. |
+| `FRONTEND_BUILD_SECRETS` | repository secret | Optional: the app's `.env` content. |
+
+```bash
+base64 -i upload-keystore.jks | pbcopy
+base64 -i android/keystore.properties | pbcopy
+```
+
+### Getting the service account JSON
+
+1. In the [Google Play Console](https://play.google.com/console), open **Setup → API access**.
+2. Click **Create new service account**; it opens the Google Cloud Console.
+3. Create the service account and download a JSON key for it.
+4. Back in the Play Console, grant the account access to the app with the release permissions
+   ("Release to production, exclude devices, and use Play App Signing", or only testing tracks).
+
+The file looks like this; store all of it as the secret:
 
 ```json
 {
@@ -46,105 +82,5 @@ The JSON file should resemble the following structure:
 }
 ```
 
-> **Note:** Store the entire JSON content as the value for the `GOOGLE_PLAY_JSON` secret. Keep this file secure and do not share it publicly.
-
-
-
-# Publish Policy Setup Guide
-
-This guide explains how to use the `Publish Policy` GitHub Actions workflow.
-
-## Prerequisites
-
-- Ensure you have access to the repository.
-
-
-
-## Example Workflow YAML
-
-```yaml
-name: Publish Policy
-on:
-    release:
-        types: [published]
-jobs:
-    ftp-upload:
-        uses: Majszlinger/Pipelines/.github/workflows/policy-publish.yml@main
-        # with:
-        #   local-dir: ./policy/
-        secrets:
-            POLICY_FTP_PASS: ${{ secrets.POLICY_FTP_PASS }}
-```
-
-## Steps
-
-1. **Add the workflow YAML**  
-     Copy the example above into `examples/publish-policy.yml` in your repository.
-
-2. **Configure Secrets**  
-     Ensure your repository has access to the organization secret `POLICY_FTP_PASS`.
-
-3. **Customize Local Directory (Optional)**  
-     Uncomment and set the `local-dir` parameter under `with:` if you want to specify a different directory to upload.
-
-4. **Trigger the Workflow**  
-     The workflow runs automatically when a release is published.
-
-## Reference
-
-- [Majszlinger/Pipelines](https://github.com/Majszlinger/Pipelines)
-- [GitHub Actions Documentation](https://docs.github.com/en/actions)
-
-## Google Play Publish Workflow Guide
-
-This section explains how to use the `Publish to Google Play (Remote)` GitHub Actions workflow.
-
-### Prerequisites
-
-- Access to the repository.
-- Store the following secrets in your repository:
-    - `GOOGLE_KEYSTORE_BASE64`: Base64-encoded keystore file.
-    - `GOOGLE_KEY_PROPERTIES_BASE64`: Base64-encoded key properties file.
-
-### Organisation-wise Secrets
-
-- Ensure your repository has access to the organization secret `GOOGLE_PLAY_JSON`.
-
-### Example Workflow YAML
-
-```yaml
-name: Publish to Google Play (Remote)
-on:
-    release:
-        types: [published]
-jobs:
-    publish:
-        uses: Majszlinger/Pipelines/.github/workflows/frontend/google-play-publish.yml@main
-        with:
-            flutter-version: '3.29.3'
-            package-name: 'com.example.app'
-        secrets:
-            GOOGLE_KEYSTORE_BASE64: ${{ secrets.GOOGLE_KEYSTORE_BASE64 }}
-            GOOGLE_KEY_PROPERTIES_BASE64: ${{ secrets.GOOGLE_KEY_PROPERTIES_BASE64 }}
-            GOOGLE_PLAY_JSON: ${{ secrets.GOOGLE_PLAY_JSON }}
-```
-
-### Steps
-
-1. **Add the workflow YAML**  
-     Copy the example above into `examples/google-play-publish.yml` in your repository.
-
-2. **Configure Secrets**  
-     Add the required repository secrets: `GOOGLE_KEYSTORE_BASE64`, `GOOGLE_KEY_PROPERTIES_BASE64`.  
-     Ensure your repository has access to the organization secret `GOOGLE_PLAY_JSON`.
-
-3. **Customize Parameters (Optional)**  
-     Adjust `flutter-version` and `package-name` under `with:` as needed for your project.
-
-4. **Trigger the Workflow**  
-     The workflow runs automatically when a release is published.
-
-### Reference
-
-- [Majszlinger/Pipelines](https://github.com/Majszlinger/Pipelines)
-- [GitHub Actions Documentation](https://docs.github.com/en/actions)
+The first upload of a new app must be done by hand in the Play Console; after that the workflow can upload.
+While the app itself is still a draft, set `release-status: 'draft'`.

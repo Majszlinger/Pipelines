@@ -1,4 +1,7 @@
-name: Backend Test
+name: Backend test (Python)
+
+# Lint + unit tests, then the integration tests. The first job leaves tests/integration out,
+# because the second job runs it: every test runs once.
 
 on:
   workflow_call:
@@ -7,6 +10,10 @@ on:
         required: false
         type: string
         default: .
+      python-version:
+        required: false
+        type: string
+        default: '3.11'
     secrets:
       SSH_PRIVATE_KEY:
         description: Optional private key used to pull private git dependencies over SSH
@@ -15,15 +22,18 @@ on:
 jobs:
   lint-unit-test:
     uses: ./.github/workflows/py-unit-test.yml
-    secrets:
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
     with:
       base-dir: ${{ inputs.base-dir }}
+      python-version: ${{ inputs.python-version }}
+      pytest-args: --ignore=tests/integration
+    secrets:
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
 
   integration-test:
     needs: lint-unit-test
     uses: ./.github/workflows/py-integration-test.yml
-    secrets:
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
     with:
       base-dir: ${{ inputs.base-dir }}
+      python-version: ${{ inputs.python-version }}
+    secrets:
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}

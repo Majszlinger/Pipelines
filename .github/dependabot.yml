@@ -1,0 +1,10 @@
+# Opens one pull request a month that bumps every action used here to its latest version.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

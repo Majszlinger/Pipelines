@@ -1,0 +1,18 @@
+# .github/workflows/tests.yml in the project
+# Python lint + unit tests, then tests/integration against MongoDB, without building an image.
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  tests:
+    uses: Majszlinger/Pipelines/.github/workflows/py-backend-test.yml@main
+    with:
+      base-dir: "backend"
+      # python-version: "3.12"   # default 3.11
+    # secrets:
+    #   SSH_PRIVATE_KEY: ${{ secrets.CRM_CORE_SSH_KEY }}   # private git dependencies

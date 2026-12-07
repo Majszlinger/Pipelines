@@ -1,3 +1,5 @@
+# .github/workflows/backend-pipeline.yml in the project
+# Pushes and pull requests: lint + tests. A published release: tests, then build, push, scan and deploy.
 name: Release Backend Docker Build and Deploy
 
 on:
@@ -14,19 +16,21 @@ jobs:
     backend-pipeline:
         uses: Majszlinger/Pipelines/.github/workflows/docker-backend-pipeline.yml@main
         secrets:
-            #this can be remapped to project specific cluster
+            # this can be remapped to a project specific cluster
             KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_MIT }}
-            #static
+            # static
             DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-            # optional: only needed when the project pulls private git dependencies over SSH
-            # (pip install in the test jobs + RUN --mount=type=ssh in the Dockerfile)
-            SSH_PRIVATE_KEY: ${{ secrets.CRM_CORE_SSH_KEY }}
+            # optional: only when the project pulls private git dependencies over SSH
+            # (pip install in the test job + RUN --mount=type=ssh in the Dockerfile)
+            # SSH_PRIVATE_KEY: ${{ secrets.CRM_CORE_SSH_KEY }}
         with:
             image-name: "${{ github.event.repository.name }}"
             # base-dir: "backend"
             deployment-name: "backend-deployment"
             pod-name: "backend-pod"
             namespace: "project-flower"
-            # equivalent of `docker build --ssh crm_core=<key>`; must match
-            # `RUN --mount=type=ssh,id=crm_core` in the Dockerfile (defaults to "default")
-            ssh-id: "crm_core"
+            # python-version: "3.12"           # default 3.11
+            # with SSH_PRIVATE_KEY: the equivalent of `docker build --ssh crm_core=<key>`;
+            # must match `RUN --mount=type=ssh,id=crm_core` in the Dockerfile (default "default")
+            # ssh-id: "crm_core"
+            # fail-on-vulnerabilities: true    # stop the deploy when the image scan finds fixable issues

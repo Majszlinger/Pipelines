@@ -1,0 +1,25 @@
+# .github/workflows/frontend-pipeline.yml in the project
+# Any Dockerized frontend (React, Vite, Flutter web, ...). Builds, pushes, scans and deploys on a release.
+name: Release Frontend Docker Build and Deploy
+
+on:
+    release:
+      types: [published]
+
+jobs:
+    frontend-pipeline:
+        uses: Majszlinger/Pipelines/.github/workflows/docker-frontend-pipeline.yml@main
+        secrets:
+            # this can be remapped to a project specific cluster
+            KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_MIT }}
+            # static
+            DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+            # written to <base-dir>/.env before the build; it ends up in the public bundle, so no real secrets
+            ENV_FILE_CONTENT: ${{ secrets.FRONTEND_BUILD_SECRETS }}
+        with:
+            image-name: "${{ github.event.repository.name }}"
+            # base-dir: "app"
+            deployment-name: "frontend-deployment"
+            pod-name: "frontend-pod"
+            namespace: "mit-mail"
+            # fail-on-vulnerabilities: true   # stop the deploy when the image scan finds fixable issues

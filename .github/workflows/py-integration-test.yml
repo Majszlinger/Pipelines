@@ -1,12 +1,19 @@
-name: Integration Test
+name: Integration test (Python)
+
+# Runs only tests/integration, against a MongoDB 8 service.
 
 on:
   workflow_call:
     inputs:
       base-dir:
+        description: Folder with the Python project.
         required: false
         type: string
         default: .
+      python-version:
+        required: false
+        type: string
+        default: '3.11'
     secrets:
       SSH_PRIVATE_KEY:
         description: Optional private key used to pull private git dependencies over SSH
@@ -15,33 +22,40 @@ on:
 jobs:
   integration-test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.base-dir }}
     services:
       mongo:
         image: mongo:8
         env:
+          # MongoDB 8 crashes on newer runner kernels without this
+          GLIBC_TUNABLES: glibc.pthread.rseq=1
           MONGO_INITDB_ROOT_USERNAME: admin
           MONGO_INITDB_ROOT_PASSWORD: password
           MONGO_INITDB_DATABASE: test
         ports: [27017:27017]
         options: >-
           --health-cmd="mongosh -u admin -p password --authenticationDatabase admin --eval 'db.adminCommand(\"ping\").ok' localhost:27017/test || exit 1"
-          --health-interval 10s 
-          --health-timeout 5s 
+          --health-interval 10s
+          --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: ${{ inputs.python-version }}
 
       - name: Set up SSH agent for private dependencies
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           if [ -z "$SSH_PRIVATE_KEY" ]; then
-            echo "SSH_PRIVATE_KEY not provided, skipping SSH setup"
+            echo "SSH_PRIVATE_KEY not set, skipping SSH setup"
             exit 0
           fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -51,19 +65,25 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' | SSH_AUTH_SOCK="$SOCK" ssh-add -
           echo "SSH_AUTH_SOCK=$SOCK" >> "$GITHUB_ENV"
 
-      - name: Install dependencies
+      # Same install as py-unit-test.yml, so projects with only a pyproject.toml work here too
+      - name: Install project
         run: |
-          cd ${{ inputs.base-dir }}
-          pip install -r requirements.txt
-          pip install pytest pytest-cov
+          if [ -f requirements.txt ]; then
+            python -m pip install --no-cache-dir -r requirements.txt
+          fi
+          if [ -f requirements-test.txt ]; then
+            python -m pip install --no-cache-dir -r requirements-test.txt
+          fi
+          if [ -f pyproject.toml ]; then
+            python -m pip install --no-cache-dir ".[dev]" || python -m pip install --no-cache-dir .
+          fi
+          python -m pip install --no-cache-dir pytest pytest-cov
 
-      - name: Run integration tests only
-        run: |
-          cd ${{ inputs.base-dir }}
-          pytest --cov=. --cov-report=xml --cov-report=term tests/integration
+      - name: Run integration tests
+        run: pytest --cov=. --cov-report=xml --cov-report=term tests/integration
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-integration
           path: ${{ inputs.base-dir }}/coverage.xml
