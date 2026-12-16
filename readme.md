@@ -30,8 +30,8 @@ Building blocks, used by the pipelines above and callable on their own:
 | [docker-build-push.yml](.github/workflows/docker-build-push.yml) | Build, push and scan one image. | [example](examples/docker-build-push.yml) |
 | [kube-deploy.yml](.github/workflows/kube-deploy.yml) | Point a Deployment at an image and wait until the new pods are ready. | [rollback example](examples/kube-deploy.yml) |
 | [py-backend-test.yml](.github/workflows/py-backend-test.yml) | `py-unit-test.yml`, then `py-integration-test.yml`. | [example](examples/py-backend-test.yml) |
-| [py-unit-test.yml](.github/workflows/py-unit-test.yml) | flake8 and pytest (with a MongoDB 8 service). | |
-| [py-integration-test.yml](.github/workflows/py-integration-test.yml) | pytest on `tests/integration` (with a MongoDB 8 service). | |
+| [py-unit-test.yml](.github/workflows/py-unit-test.yml) | flake8 and pytest (with a MongoDB 8 service; pulled logged in to Docker Hub when `DOCKERHUB_TOKEN` is passed). | |
+| [py-integration-test.yml](.github/workflows/py-integration-test.yml) | pytest on `tests/integration` (with a MongoDB 8 service, same login as above). | |
 
 [docker-frontend-react-pipeline.yml](.github/workflows/docker-frontend-react-pipeline.yml) is the old name of
 `docker-frontend-pipeline.yml` and only forwards to it. To switch, change `docker-frontend-react-pipeline.yml`
@@ -80,7 +80,7 @@ and `source-dir: '.'`.
 | Name | Kind | Set on | Used by |
 |---|---|---|---|
 | `DOCKERHUB_USERNAME` | variable | organization | Docker pipelines: login, and owner of the images |
-| `DOCKERHUB_TOKEN` | secret | organization | Docker pipelines |
+| `DOCKERHUB_TOKEN` | secret | organization | Docker pipelines; optional for `py-*-test.yml`, where it logs the MongoDB pull in (without it the pull is anonymous and can hit Docker Hub's 429 limit) |
 | `KUBE_CONFIG_MIT` → `KUBE_CONFIG` | secret | organization | deploys (a base64-encoded kubeconfig) |
 | `FRONTEND_BUILD_SECRETS` → `ENV_FILE_CONTENT` | secret | repository | frontend `.env` (public values) |
 | `SSH_PRIVATE_KEY` | secret | repository | backends with private git dependencies |

@@ -16,3 +16,4 @@ jobs:
       # python-version: "3.12"   # default 3.11
     # secrets:
     #   SSH_PRIVATE_KEY: ${{ secrets.CRM_CORE_SSH_KEY }}   # private git dependencies
+    #   DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}    # MongoDB pulled logged in (no 429)
