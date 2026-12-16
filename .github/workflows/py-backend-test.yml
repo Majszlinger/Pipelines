@@ -18,6 +18,9 @@ on:
       SSH_PRIVATE_KEY:
         description: Optional private key used to pull private git dependencies over SSH
         required: false
+      DOCKERHUB_TOKEN:
+        description: Optional, see py-unit-test.yml. Without it the MongoDB image is pulled anonymously.
+        required: false
 
 jobs:
   lint-unit-test:
@@ -28,6 +31,7 @@ jobs:
       pytest-args: --ignore=tests/integration
     secrets:
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   integration-test:
     needs: lint-unit-test
@@ -37,3 +41,4 @@ jobs:
       python-version: ${{ inputs.python-version }}
     secrets:
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

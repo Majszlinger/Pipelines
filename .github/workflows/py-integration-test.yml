@@ -18,6 +18,12 @@ on:
       SSH_PRIVATE_KEY:
         description: Optional private key used to pull private git dependencies over SSH
         required: false
+      DOCKERHUB_TOKEN:
+        description: >-
+          Optional Docker Hub access token of the DOCKERHUB_USERNAME account. With it the MongoDB
+          image is pulled logged in, so the shared runner IPs' anonymous pull limit (429 Too Many
+          Requests) does not apply. Without it, or without the variable, the pull is anonymous.
+        required: false
 
 jobs:
   integration-test:
@@ -30,6 +36,10 @@ jobs:
     services:
       mongo:
         image: mongo:8
+        # Logged-in pull when both are set; the runner skips the login when either is empty.
+        credentials:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           # MongoDB 8 crashes on newer runner kernels without this
           GLIBC_TUNABLES: glibc.pthread.rseq=1

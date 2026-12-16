@@ -75,6 +75,7 @@ jobs:
       python-version: ${{ inputs.python-version }}
     secrets:
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   build-and-push:
     if: github.event_name == 'release' && github.event.action == 'published'
